@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<title>食纪 · 饮食评估与监督</title>
+<meta name="description" content="为膝盖不好、需要减脂的人设计的饮食记录与自适应监督工具">
+<meta name="theme-color" content="#2f7d5d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="食纪">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<script>
+(function () {
+  function show(msg) {
+    var box = document.getElementById('errbox');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'errbox';
+      box.style.cssText = 'position:fixed;left:10px;right:10px;top:10px;z-index:99999;background:#fff;' +
+        'border-left:4px solid #bf4438;border-radius:12px;padding:12px 14px;font:13px/1.6 -apple-system,' +
+        '"Microsoft YaHei",sans-serif;color:#1b2b23;box-shadow:0 6px 24px rgba(0,0,0,.18)';
+      document.body.appendChild(box);
+    }
+    box.style.display = 'block';
+    box.innerHTML = '<b style="color:#bf4438">页面出错了</b><br><span style="color:#6c7f75">' + msg + '</span>';
+  }
+  window.__showErr = show;
+  window.addEventListener('error', function (e) {
+    show((e.message || '未知错误') + '<br>' + (e.filename || '') + ' : ' + (e.lineno || 0));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    show('Promise 错误：' + ((e.reason && e.reason.message) || e.reason));
+  });
+  setTimeout(function () {
+    var v = document.getElementById('view');
+    if (v && !v.innerHTML.trim()) {
+      var mods = 'Engine=' + (window.Engine ? 'y' : 'n') +
+        ' PLAN=' + (window.PLAN ? 'y' : 'n') +
+        ' FOODS=' + (window.FOODS ? window.FOODS.length : 'n') +
+        ' Coach=' + (window.Coach ? 'y' : 'n');
+      show('脚本加载了，但界面没渲染（#view 为空）。<br>' + mods + '<br>把这张截图发给我。');
+    }
+  }, 2500);
+})();
+</script>
+
+<header class="appbar" id="appbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none">
+        <path d="M12 21.4V12.4" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/>
+        <ellipse cx="8.5" cy="8.3" rx="3.05" ry="5.15" transform="rotate(-28 8.5 8.3)" fill="#fff"/>
+        <ellipse cx="15.5" cy="8.3" rx="3.05" ry="5.15" transform="rotate(28 15.5 8.3)" fill="#fff"/>
+      </svg>
+    </span>
+    <span class="brand-text"><b>食纪</b><i>饮食评估与监督</i></span>
+  </div>
+  <button class="icon-btn" data-act="goto-settings" aria-label="设置">⚙</button>
+</header>
+
+<main id="view" class="view"></main>
+
+<nav class="tabbar" id="tabbar">
+  <button class="tab" data-act="tab" data-tab="home"><span class="ti">⌂</span><span>首页</span></button>
+  <button class="tab" data-act="tab" data-tab="today"><span class="ti">◉</span><span>今日</span></button>
+  <button class="tab" data-act="tab" data-tab="train"><span class="ti">◈</span><span>训练</span></button>
+  <button class="tab" data-act="tab" data-tab="trend"><span class="ti">◒</span><span>趋势</span></button>
+  <button class="tab" data-act="tab" data-tab="settings"><span class="ti">☰</span><span>我的</span></button>
+</nav>
+
+<button class="fab" data-act="open-coach" aria-label="问助手">问</button>
+
+<div id="sheet" class="sheet hidden" role="dialog" aria-modal="true"></div>
+<div id="toast" class="toast"></div>
+<div id="updatebar" class="updatebar hidden">
+  <span>发现新版本</span>
+  <button class="btn btn-sm" id="btnUpdate">立即更新</button>
+</div>
+
+<script src="js/foods.js"></script>
+<script src="js/foods-cfc.js"></script>
+<script src="js/plan.js"></script>
+<script src="js/coach.js"></script>
+<script src="js/evidence.js"></script>
+<script src="js/training.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
