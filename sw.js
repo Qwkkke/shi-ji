@@ -1,7 +1,7 @@
 ﻿/* 食纪 · Service Worker
    策略：静态资源 cache-first + 后台更新；导航请求 network-first 兜底缓存。
    升级：改 CACHE 版本号即可让已安装的用户收到「发现新版本」。 */
-const CACHE = 'shiji-20261220-225237';
+const CACHE = 'shiji-20261220-225815';
 const ASSETS = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ const ASSETS = [
   './js/evidence.js',
   './js/training.js',
   './js/engine.js',
+  './js/ai-analysis.js',
   './js/app.js',
   './manifest.webmanifest',
   './icons/icon-192.png',

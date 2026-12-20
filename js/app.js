@@ -11,6 +11,7 @@
   var RECIPE_BY_ID = window.RECIPE_BY_ID || {};
 
   var KEY = 'shiji.state.v2';
+  var DIET_AI_STORAGE_KEY = 'shiji.deepseek.key';
   var MEALS = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', snack: '加餐' };
   var WEEK = ['日', '一', '二', '三', '四', '五', '六'];
   var CHANGELOG = [
@@ -53,7 +54,11 @@
   };
 
   var state = boot();
-  var ui = { tab: 'home', date: E.today(), meal: 'breakfast', search: '', cat: '全部', recipeCatalog: false, picked: null, pickedG: 100, installEvent: null };
+  var ui = {
+    tab: 'home', date: E.today(), meal: 'breakfast', search: '', cat: '全部',
+    recipeCatalog: false, picked: null, pickedG: 100, installEvent: null,
+    dietAi: { loading: false, result: '', error: '' }, dietAiSeq: 0
+  };
 
   // ── 基础工具 ────────────────────────────────────────────
   function $(s, r) { return (r || document).querySelector(s); }
@@ -64,6 +69,18 @@
     });
   }
   function fmt(n) { return Math.round(n).toLocaleString('zh-CN'); }
+  function readDietAiKey() {
+    try { return (localStorage.getItem(DIET_AI_STORAGE_KEY) || '').trim(); }
+    catch (e) { return ''; }
+  }
+  function writeDietAiKey(value) {
+    try { localStorage.setItem(DIET_AI_STORAGE_KEY, String(value || '').trim()); return true; }
+    catch (e) { return false; }
+  }
+  function removeDietAiKey() {
+    try { localStorage.removeItem(DIET_AI_STORAGE_KEY); return true; }
+    catch (e) { return false; }
+  }
   function cnDate(s) {
     var d = E.parseDay(s);
     return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 周' + WEEK[d.getDay()];
@@ -352,6 +369,67 @@
     t._tid = setTimeout(function () { t.classList.remove('on'); }, 2200);
   }
 
+  // ── DeepSeek 今日饮食分析 ───────────────────────────────
+  function analyzeTodayDiet() {
+    var apiKey = readDietAiKey();
+    var today = E.today();
+    var log = readLog(today);
+    var totals = E.dayTotals(log, getFood);
+    var seq = (ui.dietAiSeq || 0) + 1;
+    ui.dietAiSeq = seq;
+
+    if (!apiKey) {
+      ui.dietAi = {
+        loading: false, result: '',
+        error: '还没有保存 DeepSeek API Key。请先到「我的 → DeepSeek 饮食分析」填写并保存。'
+      };
+      render();
+      return;
+    }
+    if (!totals.count) {
+      ui.dietAi = { loading: false, result: '', error: '今天还没有餐食记录。请至少记录一项后再分析。' };
+      render();
+      return;
+    }
+    if (!window.DietAI) {
+      ui.dietAi = {
+        loading: false, result: '', error: '分析脚本没有加载成功，请刷新页面后重试。'
+      };
+      render();
+      return;
+    }
+
+    var context = window.DietAI.buildContext(today, log, state.goals, getFood);
+    var request = window.DietAI.createRequest(context, apiKey);
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = null;
+    if (controller) request.options.signal = controller.signal;
+
+    ui.dietAi = { loading: true, result: '', error: '' };
+    render();
+    timer = setTimeout(function () { if (controller) controller.abort(); }, window.DietAI.TIMEOUT_MS);
+
+    fetch(request.url, request.options).then(function (response) {
+      return response.text().then(function (raw) {
+        if (!response.ok) throw new Error(window.DietAI.errorFor(response.status, raw));
+        return window.DietAI.parseResponseText(raw);
+      });
+    }).then(function (text) {
+      clearTimeout(timer);
+      if (seq !== ui.dietAiSeq) return;
+      ui.dietAi = { loading: false, result: text, error: '' };
+      render();
+    }).catch(function (error) {
+      clearTimeout(timer);
+      if (seq !== ui.dietAiSeq) return;
+      ui.dietAi = {
+        loading: false, result: '',
+        error: window.DietAI.networkError(error)
+      };
+      render();
+    });
+  }
+
   // ── 存取 ────────────────────────────────────────────────
   function boot() {
     var raw = null;
@@ -591,6 +669,24 @@
       '<div class="mini"><b>' + fmt(totals.veg) + '</b><span>蔬菜 / ' + state.goals.veg + ' g</span></div>' +
       '<div class="mini"><b>' + fmt(log.water || 0) + '</b><span>饮水 / ' + state.goals.water + ' ml</span></div>' +
       '</div></div></div></div>';
+
+    if (isToday) {
+      var da = ui.dietAi || { loading: false, result: '', error: '' };
+      var dietKeySaved = !!readDietAiKey();
+      h += '<div class="card"><div class="card-h"><h3>AI 分析今日饮食</h3><span class="sub">DeepSeek · deepseek-flash</span></div>' +
+        '<p class="tiny" style="margin-bottom:10px">把今天的餐食、热量和蛋白质发送给 DeepSeek，返回是否达标、主要缺口和下一餐具体建议。</p>' +
+        '<p class="tiny" style="margin-bottom:10px">API Key：' +
+        (dietKeySaved ? '已保存在这个浏览器，不会写入备份或上传到其他服务' : '尚未保存，请先到「我的」填写') + '。</p>';
+      if (da.loading) {
+        h += '<div class="notice" aria-live="polite">正在分析今天的记录，请稍候…</div>';
+      } else if (da.error) {
+        h += '<div class="notice red" role="alert">' + esc(da.error) + '</div>';
+      } else if (da.result) {
+        h += '<div class="ai-result" aria-live="polite">' + esc(da.result) + '</div>';
+      }
+      h += '<button class="btn" style="margin-top:12px" data-act="analyze-diet"' +
+        (da.loading ? ' disabled' : '') + '>' + (da.loading ? '正在分析…' : 'AI 分析今日饮食') + '</button></div>';
+    }
 
     // 红绿灯
     h += '<div class="card"><div class="card-h"><h3>营养红绿灯</h3><span class="sub">绿=达标 黄=接近 红=不足</span></div><div class="lamps">';
@@ -1339,6 +1435,17 @@
       '<div class="field"><label>下次复诊日期</label><input class="input" id="medVisit" type="date" value="' + esc(med.nextVisit || '') + '"></div>' +
       '<button class="btn" data-act="save-med">保存医嘱</button></div>';
 
+    var dietKeySaved = !!readDietAiKey();
+    h += '<div class="card"><div class="card-h"><h3>DeepSeek 饮食分析</h3><span class="sub">' +
+      (dietKeySaved ? 'Key 已保存' : 'Key 未保存') + '</span></div>' +
+      '<p class="tiny" style="margin-bottom:12px">这里的 Key 只用于「今日 → AI 分析今日饮食」。它单独保存在当前浏览器 localStorage，不写进站点代码、导出备份或本站服务器；点击分析时只随请求发送给 DeepSeek API。</p>' +
+      '<div class="field"><label>DeepSeek API Key</label><input class="input" id="dietAiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="' +
+      (dietKeySaved ? '已保存；输入新 Key 可替换' : 'sk-...') + '"></div>' +
+      '<button class="btn" data-act="save-diet-ai-key">' + (dietKeySaved ? '替换并保存 Key' : '保存 Key') + '</button>' +
+      (dietKeySaved ? '<button class="btn btn-line" style="margin-top:10px" data-act="clear-diet-ai-key">清除 DeepSeek Key</button>' : '') +
+      '<p class="tiny" style="margin-top:10px">模型固定为 <b>deepseek-flash</b>，接口为 DeepSeek 的 OpenAI 兼容聊天接口。Key 无效、余额不足、网络失败或跨域被拦时，今日页面会显示明确错误。</p>' +
+      '<button class="btn btn-ghost" style="margin-top:10px" data-act="tab" data-tab="today">去 AI 分析今日饮食</button></div>';
+
     var ai = state.ai || {};
     var presetKey = '';
     Object.keys(AI_PRESETS).forEach(function (k) { if (AI_PRESETS[k].endpoint === ai.endpoint) presetKey = k; });
@@ -1972,6 +2079,25 @@
         toast(aiOn() ? '已开启大模型问答' : '已保存（没填完整，保持离线）');
         break;
       }
+      case 'save-diet-ai-key': {
+        var newDietKey = (((($('#dietAiKey') || {}).value) || '')).trim();
+        if (!newDietKey) { toast('先填写 DeepSeek API Key'); break; }
+        if (!writeDietAiKey(newDietKey)) { toast('Key 保存失败：浏览器不允许使用本地存储'); break; }
+        render();
+        toast('DeepSeek API Key 已保存到当前浏览器');
+        break;
+      }
+      case 'clear-diet-ai-key': {
+        ui.dietAiSeq = (ui.dietAiSeq || 0) + 1;
+        ui.dietAi = { loading: false, result: '', error: '' };
+        if (!removeDietAiKey()) { toast('Key 清除失败：浏览器不允许使用本地存储'); break; }
+        render();
+        toast('DeepSeek API Key 已清除');
+        break;
+      }
+      case 'analyze-diet':
+        analyzeTodayDiet();
+        break;
       case 'med-forbid': {
         var mv = btn.getAttribute('data-v');
         state.medical = state.medical || { forbidden: [], recommended: [] };
