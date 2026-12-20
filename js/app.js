@@ -6,6 +6,9 @@
   var FOODS = window.FOODS || [];
   var CATS = window.FOOD_CATS || [];
   var BY_ID = window.FOOD_BY_ID || {};
+  var RECIPES = window.RECIPES || [];
+  var RECIPE_CATS = window.RECIPE_CATS || [];
+  var RECIPE_BY_ID = window.RECIPE_BY_ID || {};
 
   var KEY = 'shiji.state.v2';
   var MEALS = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', snack: '加餐' };
@@ -50,7 +53,7 @@
   };
 
   var state = boot();
-  var ui = { tab: 'home', date: E.today(), meal: 'breakfast', search: '', cat: '全部', picked: null, pickedG: 100, installEvent: null };
+  var ui = { tab: 'home', date: E.today(), meal: 'breakfast', search: '', cat: '全部', recipeCatalog: false, picked: null, pickedG: 100, installEvent: null };
 
   // ── 基础工具 ────────────────────────────────────────────
   function $(s, r) { return (r || document).querySelector(s); }
@@ -67,6 +70,7 @@
   }
   function getFood(id) {
     if (BY_ID[id]) return BY_ID[id];
+    if (RECIPE_BY_ID[id]) return recipeToFood(RECIPE_BY_ID[id]);
     var c = (state.customFoods || []).filter(function (f) { return f.id === id; })[0];
     if (c) return c;
     if (typeof id === 'string' && id.charAt(0) === 'r') {
@@ -504,6 +508,17 @@
       '<b>' + (nextTrain ? esc(nextTrain.title.split('·')[0].replace('普拉提 ', '')) : '—') + '</b>' +
       '<span>' + (nextTrain ? '约 ' + nextTrain.min + ' 分钟' : '暂无安排') + '</span></button>';
     h += '</div>';
+
+    // 精选食谱（食材、做法和约数区间都能直接查看）
+    h += '<div class="card recipe-entry"><div class="card-h"><h3>精选食谱</h3><span class="sub">' +
+      RECIPES.length + ' 道 · 家常好做</span></div>' +
+      '<div class="recipe-entry-list">' +
+      RECIPES.slice(0, 4).map(function (r) {
+        return '<button data-act="view-builtin-recipe" data-id="' + r.id + '"><b>' + esc(r.name) + '</b>' +
+          '<span>' + esc(r.cat) + ' · ' + r.kcalRange[0] + '–' + r.kcalRange[1] + ' kcal</span></button>';
+      }).join('') +
+      '</div><button class="btn btn-ghost recipe-all" data-act="open-recipe-library">浏览全部' +
+      RECIPES.length + '道食谱 ›</button></div>';
 
     // 膝盖状态（我们的差异点）
     var todayPain = log.pain || 0, todayBack = log.backPain || 0;
@@ -1076,6 +1091,69 @@
       '</div>';
   }
 
+  function rangeLine(r) {
+    return '每份约 ' + r.kcalRange[0] + '–' + r.kcalRange[1] + ' kcal · 蛋白质约 ' +
+      r.proteinRange[0] + '–' + r.proteinRange[1] + 'g';
+  }
+
+  function recipeCatalogHtml() {
+    var q = ui.search.trim().toLowerCase();
+    var list = RECIPES.filter(function (r) {
+      if (ui.cat !== '全部' && r.cat !== ui.cat) return false;
+      if (!q) return true;
+      var names = r.items.map(function (it) {
+        var f = getFood(it.id);
+        return f ? f.name : '';
+      }).join(' ');
+      return (r.name + ' ' + r.cat + ' ' + names + ' ' + r.method).toLowerCase().indexOf(q) >= 0;
+    });
+    if (!list.length) return '<div class="empty">没找到，试试菜名或食材，例如“虾仁”“豆腐”。</div>';
+    return list.map(function (r) {
+      var ingredients = r.items.map(function (it) {
+        var f = getFood(it.id);
+        return f ? f.name : '食材';
+      }).join('、');
+      return '<div class="recipe-card"><button class="recipe-main" data-act="view-builtin-recipe" data-id="' + r.id + '">' +
+        '<span class="recipe-kicker">' + esc(r.cat) + ' · 基础不辣</span>' +
+        '<b>' + esc(r.name) + '</b>' +
+        '<span class="recipe-nutrition">' + esc(rangeLine(r)) + '</span>' +
+        '<span class="recipe-ingredients">' + esc(ingredients) + '</span>' +
+        '</button><span class="recipe-arrow">›</span></div>';
+    }).join('');
+  }
+
+  function openRecipeLibrary() {
+    ui.recipeMode = false;
+    ui.recipeCatalog = true;
+    ui.search = '';
+    ui.cat = '全部';
+    openSheet(foodSheetHtml());
+  }
+
+  function openBuiltinRecipe(id) {
+    var r = RECIPE_BY_ID[id];
+    if (!r) return;
+    var h = '<div class="sheet-h"><button class="icon-btn" data-act="open-recipe-library" aria-label="返回食谱库">‹</button>' +
+      '<h3>' + esc(r.name) + '</h3><button class="icon-btn" data-act="close-sheet">✕</button></div>' +
+      '<div class="sheet-b">' +
+      '<div class="recipe-detail-tags"><span class="tag g">' + esc(r.cat) + '</span><span class="tag">基础不辣</span><span class="tag">家常食材</span></div>' +
+      '<div class="notice green"><b>' + esc(rangeLine(r)) + '</b><br>整份约 ' + r.totalG +
+      'g。数值按食材表估算并留出浮动，实际取决于品牌、油量和份量。</div>' +
+      '<div class="sec-title">食材</div><div class="recipe-ingredient-list">' +
+      r.items.map(function (it) {
+        var f = getFood(it.id);
+        return '<div class="recipe-ingredient"><span>' + esc(f ? f.name : '食材') + '</span><b>' + it.g + 'g</b></div>';
+      }).join('') +
+      '</div><div class="sec-title">做法</div><p class="recipe-method">' + esc(r.method) + '</p>' +
+      '<div class="notice">默认不辣。想吃辣，盛出后按自己的耐受单独加少量辣椒或辣酱；不要为了调味多放油。</div>' +
+      '</div><div class="sheet-f recipe-meal-bar">' +
+      ['breakfast', 'lunch', 'dinner', 'snack'].map(function (m) {
+        return '<button class="btn btn-line" data-act="pick-builtin" data-id="' + r.id + '" data-meal="' + m + '">记入' + MEALS[m] + '</button>';
+      }).join('') +
+      '</div>';
+    openSheet(h);
+  }
+
   function kcalBars() {
     var days = [];
     for (var i = 6; i >= 0; i--) {
@@ -1317,6 +1395,7 @@
   function openFoodSheet(meal, recipeMode) {
     ui.meal = meal;
     ui.recipeMode = !!recipeMode;
+    ui.recipeCatalog = false;
     ui.search = '';
     ui.cat = '全部';
     ui.picked = null;
@@ -1328,11 +1407,13 @@
   }
 
   function foodSheetHtml() {
-    var title = ui.recipeMode ? '选择食材' : ('添加到' + MEALS[ui.meal]);
-    var cats = ui.recipeMode ? ['全部', '收藏'].concat(CATS) : ['全部', '我的菜谱', '收藏'].concat(CATS);
+    var title = ui.recipeMode ? '选择食材' : ui.recipeCatalog ? '精选食谱' : ('添加到' + MEALS[ui.meal]);
+    var cats = ui.recipeMode ? ['全部', '收藏'].concat(CATS) :
+      ui.recipeCatalog ? ['全部'].concat(RECIPE_CATS) :
+        ['全部', '我的菜谱', '收藏'].concat(CATS);
     var h = '<div class="sheet-h"><h3>' + title + '</h3><button class="icon-btn" data-act="close-sheet">✕</button></div>';
     h += '<div class="sheet-b">';
-    if (!ui.recipeMode) {
+    if (!ui.recipeMode && !ui.recipeCatalog) {
       var rn = (state.recipes || []).length;
       h += '<div class="recipe-bar">' +
         '<button class="rb-main" data-act="open-recipes"><b>我的菜谱</b><span>' +
@@ -1341,16 +1422,21 @@
         '<button class="btn btn-ghost" style="margin-bottom:12px" data-act="open-photo">📷 拍照识别这道菜（会自动标出是不是菜谱里的）</button>';
     }
     h += '<div class="searchwrap">' +
-      '<input class="input" id="foodSearch" placeholder="搜食物，如：鸡蛋、米饭、三文鱼" value="' + esc(ui.search) + '">' +
+      '<input class="input" id="foodSearch" placeholder="' +
+      (ui.recipeCatalog ? '搜菜名或食材，如：虾仁、豆腐' : '搜食物，如：鸡蛋、米饭、三文鱼') +
+      '" value="' + esc(ui.search) + '">' +
       '<div class="chips" id="catChips">' + cats.map(function (c) {
         return '<button class="chip ' + (ui.cat === c ? 'on' : '') + '" data-act="cat" data-v="' + c + '">' + c + '</button>';
       }).join('') + '</div></div>' +
       '<div id="foodList">' + foodListHtml() + '</div>' +
-      '<button class="btn btn-line" style="margin-top:14px" data-act="custom-food">＋ 自定义单个食物（酱料、饮料等）</button></div>';
+      (ui.recipeCatalog ? '' :
+        '<button class="btn btn-line" style="margin-top:14px" data-act="custom-food">＋ 自定义单个食物（酱料、饮料等）</button>') +
+      '</div>';
     return h;
   }
 
   function foodListHtml() {
+    if (ui.recipeCatalog) return recipeCatalogHtml();
     if (ui.cat === '我的菜谱') return recipeListHtml();
     var q = ui.search.trim().toLowerCase();
     var list = FOODS.slice();
@@ -1711,7 +1797,8 @@
         var pv = $('#kcalPreview'); if (pv) pv.textContent = kcalPreview(getFood(ui.picked), ui.pickedG);
         break;
       case 'back-to-list':
-        openFoodSheet(ui.meal); break;
+        if (ui.recipeCatalog) openRecipeLibrary(); else openFoodSheet(ui.meal);
+        break;
       case 'confirm-add': {
         if (!ui.picked) break;
         if (ui.recipeMode) {
@@ -1920,6 +2007,13 @@
       case 'new-recipe': openRecipeEditor(null); break;
       case 'new-recipe-named': openRecipeEditor(null, btn.getAttribute('data-name') || ''); break;
       case 'open-photo': openPhotoPicker(ui.meal || 'lunch'); break;
+      case 'open-recipe-library': openRecipeLibrary(); break;
+      case 'view-builtin-recipe': openBuiltinRecipe(btn.getAttribute('data-id')); break;
+      case 'pick-builtin':
+        ui.meal = btn.getAttribute('data-meal') || ui.meal || 'breakfast';
+        ui.recipeCatalog = true;
+        openPortion(btn.getAttribute('data-id'));
+        break;
       case 'open-recipes': {
         ui.cat = '我的菜谱';
         ui.search = '';
